@@ -17,6 +17,7 @@ import {
   Shield,
   Trash2,
   User as UserIcon,
+  UserX,
 } from "lucide-react";
 import { format } from "date-fns";
 import { toast } from "sonner";
@@ -25,6 +26,7 @@ import {
   setUserStatus,
   exportUsersPdf,
   exportUsersExcel,
+  exportInactiveMembersPdf,
 } from "@/service/user/user.service";
 import UserFormModal from "./UserFormModal";
 
@@ -48,7 +50,9 @@ export default function UsersClient({ users }: { users: any[] }) {
   const [deleting, setDeleting] = useState<any | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
-  const [downloading, setDownloading] = useState<"pdf" | "excel" | null>(null);
+  const [downloading, setDownloading] = useState<"pdf" | "excel" | "inactive" | null>(
+    null
+  );
 
   const groups = useMemo(
     () =>
@@ -124,6 +128,27 @@ export default function UsersClient({ users }: { users: any[] }) {
         toast.success(`${type.toUpperCase()} downloaded`);
       } else {
         toast.error(res.message || `Failed to generate ${type.toUpperCase()}`);
+      }
+    } catch (err) {
+      console.error(err);
+      toast.error("Something went wrong while downloading");
+    } finally {
+      setDownloading(null);
+    }
+  };
+
+  // Members who never logged in and have an incomplete profile.
+  // The backend fixes the filters, so the table filters don't apply here.
+  const handleInactiveExport = async () => {
+    setDownloading("inactive");
+    try {
+      const res = await exportInactiveMembersPdf();
+
+      if (res.success && res.data) {
+        downloadBase64(res.data, res.filename!, res.mimeType!);
+        toast.success("Inactive report downloaded");
+      } else {
+        toast.error(res.message || "Failed to generate inactive report");
       }
     } catch (err) {
       console.error(err);
@@ -221,7 +246,7 @@ export default function UsersClient({ users }: { users: any[] }) {
         </select>
 
         {/* Download buttons */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => handleExport("pdf")}
             disabled={!!downloading}
@@ -246,6 +271,20 @@ export default function UsersClient({ users }: { users: any[] }) {
               <FileSpreadsheet className="h-4 w-4" />
             )}
             Excel
+          </button>
+
+          <button
+            onClick={handleInactiveExport}
+            disabled={!!downloading}
+            title="Members who never logged in and have an incomplete profile"
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm font-medium text-amber-700 transition hover:bg-amber-100 disabled:opacity-60 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300"
+          >
+            {downloading === "inactive" ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <UserX className="h-4 w-4" />
+            )}
+            Inactive Report
           </button>
 
           <button

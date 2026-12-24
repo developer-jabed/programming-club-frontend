@@ -547,3 +547,40 @@ export async function exportUsersExcel(query?: string) {
     };
   }
 }
+
+// ─────────────────────────────────────────────────────────────
+// Export members who never logged in and have an incomplete profile (PDF)
+// No query params: the backend fixes the filters
+// ─────────────────────────────────────────────────────────────
+export async function exportInactiveMembersPdf() {
+  try {
+    const response = await serverFetch.get("/users/export/inactive-pdf");
+
+    if (!response.ok) {
+      const parsed = await safeJson(response);
+      return {
+        success: false,
+        message: parsed.ok
+          ? parsed.data?.message || "Failed to generate PDF"
+          : parsed.message,
+      };
+    }
+
+    const arrayBuffer = await response.arrayBuffer();
+    const base64 = bufferToBase64(arrayBuffer);
+    const filename = `inactive-members-${Date.now()}.pdf`;
+
+    return {
+      success: true,
+      data: base64,
+      filename,
+      mimeType: "application/pdf",
+    };
+  } catch (error: any) {
+    console.error("[exportInactiveMembersPdf]", error);
+    return {
+      success: false,
+      message: errMsg(error, "Something went wrong while generating PDF"),
+    };
+  }
+}

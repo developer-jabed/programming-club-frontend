@@ -71,6 +71,11 @@ function buildMultipartBody(payload: Record<string, any>, file: File | null) {
   return body;
 }
 
+// Convert ArrayBuffer → base64 (for safe return from server action)
+function bufferToBase64(buffer: ArrayBuffer): string {
+  return Buffer.from(buffer).toString("base64");
+}
+
 // ─────────────────────────────────────────────────────────────
 // Get All Users
 // Query supports: searchTerm, role, status, group, semester, shift,
@@ -78,9 +83,12 @@ function buildMultipartBody(payload: Record<string, any>, file: File | null) {
 // ─────────────────────────────────────────────────────────────
 export async function getAllUsers(query?: string) {
   try {
-    const response = await serverFetch.get(`/users${query ? `?${query}` : ""}`, {
-      next: { tags: ["users-list"] },
-    });
+    const response = await serverFetch.get(
+      `/users${query ? `?${query}` : ""}`,
+      {
+        next: { tags: ["users-list"] },
+      }
+    );
 
     const parsed = await safeJson(response);
     if (!parsed.ok) {
@@ -454,6 +462,88 @@ export async function deleteUser(id: string) {
     return {
       success: false,
       message: errMsg(error, "Something went wrong. Please try again."),
+    };
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// Export Learners as PDF
+// Same query params as getAllUsers:
+// searchTerm, role, status, semester, shift, group, bloodGroup
+// ─────────────────────────────────────────────────────────────
+export async function exportUsersPdf(query?: string) {
+  try {
+    const response = await serverFetch.get(
+      `/users/export/pdf${query ? `?${query}` : ""}`
+    );
+
+    if (!response.ok) {
+      // Try to read error message if backend returned JSON
+      const parsed = await safeJson(response);
+      return {
+        success: false,
+        message: parsed.ok
+          ? parsed.data?.message || "Failed to generate PDF"
+          : parsed.message,
+      };
+    }
+
+    const arrayBuffer = await response.arrayBuffer();
+    const base64 = bufferToBase64(arrayBuffer);
+    const filename = `learners-${Date.now()}.pdf`;
+
+    return {
+      success: true,
+      data: base64,
+      filename,
+      mimeType: "application/pdf",
+    };
+  } catch (error: any) {
+    console.error("[exportUsersPdf]", error);
+    return {
+      success: false,
+      message: errMsg(error, "Something went wrong while generating PDF"),
+    };
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// Export Learners as Excel (.xlsx)
+// Same query params as getAllUsers:
+// searchTerm, role, status, semester, shift, group, bloodGroup
+// ─────────────────────────────────────────────────────────────
+export async function exportUsersExcel(query?: string) {
+  try {
+    const response = await serverFetch.get(
+      `/users/export/excel${query ? `?${query}` : ""}`
+    );
+
+    if (!response.ok) {
+      const parsed = await safeJson(response);
+      return {
+        success: false,
+        message: parsed.ok
+          ? parsed.data?.message || "Failed to generate Excel"
+          : parsed.message,
+      };
+    }
+
+    const arrayBuffer = await response.arrayBuffer();
+    const base64 = bufferToBase64(arrayBuffer);
+    const filename = `learners-${Date.now()}.xlsx`;
+
+    return {
+      success: true,
+      data: base64,
+      filename,
+      mimeType:
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    };
+  } catch (error: any) {
+    console.error("[exportUsersExcel]", error);
+    return {
+      success: false,
+      message: errMsg(error, "Something went wrong while generating Excel"),
     };
   }
 }

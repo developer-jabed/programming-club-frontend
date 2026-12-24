@@ -4,7 +4,7 @@ import UsersClient from "@/components/modules/users/UsersClient";
 export const dynamic = "force-dynamic";
 
 export default async function AdminUsersPage() {
-  const res = await getAllUsers("limit=500&sortBy=createdAt&sortOrder=desc");
+  const res = await getAllUsers("limit=1500&sortBy=createdAt&sortOrder=desc");
   const users = res.success ? res.data : [];
 
   return (

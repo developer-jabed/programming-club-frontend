@@ -6,6 +6,9 @@ import { useRouter } from "next/navigation";
 import {
   ChevronLeft,
   ChevronRight,
+  Download,
+  FileSpreadsheet,
+  FileText,
   Loader2,
   Pencil,
   Plus,
@@ -17,7 +20,12 @@ import {
 } from "lucide-react";
 import { format } from "date-fns";
 import { toast } from "sonner";
-import { deleteUser, setUserStatus } from "@/service/user/user.service";
+import {
+  deleteUser,
+  setUserStatus,
+  exportUsersPdf,
+  exportUsersExcel,
+} from "@/service/user/user.service";
 import UserFormModal from "./UserFormModal";
 
 const PAGE_SIZE = 20;
@@ -40,6 +48,7 @@ export default function UsersClient({ users }: { users: any[] }) {
   const [deleting, setDeleting] = useState<any | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  const [downloading, setDownloading] = useState<"pdf" | "excel" | null>(null);
 
   const groups = useMemo(
     () =>
@@ -78,6 +87,51 @@ export default function UsersClient({ users }: { users: any[] }) {
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const current = Math.min(page, pages);
   const rows = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+
+  // Build query string from current filters (for PDF/Excel)
+  const buildExportQuery = () => {
+    const params = new URLSearchParams();
+    if (search.trim()) params.set("searchTerm", search.trim());
+    if (role !== "ALL") params.set("role", role);
+    if (status !== "ALL") params.set("status", status);
+    if (group !== "ALL") params.set("group", group);
+    // Always export members by default for "Learners" feel, 
+    // or remove this line if you want all roles
+    // params.set("role", role === "ALL" ? "MEMBER" : role);
+    return params.toString();
+  };
+
+  const downloadBase64 = (base64: string, filename: string, mime: string) => {
+    const link = document.createElement("a");
+    link.href = `data:${mime};base64,${base64}`;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const handleExport = async (type: "pdf" | "excel") => {
+    setDownloading(type);
+    try {
+      const query = buildExportQuery();
+      const res =
+        type === "pdf"
+          ? await exportUsersPdf(query)
+          : await exportUsersExcel(query);
+
+      if (res.success && res.data) {
+        downloadBase64(res.data, res.filename!, res.mimeType!);
+        toast.success(`${type.toUpperCase()} downloaded`);
+      } else {
+        toast.error(res.message || `Failed to generate ${type.toUpperCase()}`);
+      }
+    } catch (err) {
+      console.error(err);
+      toast.error("Something went wrong while downloading");
+    } finally {
+      setDownloading(null);
+    }
+  };
 
   const run = (
     id: string,
@@ -130,7 +184,7 @@ export default function UsersClient({ users }: { users: any[] }) {
       </div>
 
       {/* Toolbar */}
-      <div className="flex flex-col gap-3 lg:flex-row">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <input
@@ -143,17 +197,20 @@ export default function UsersClient({ users }: { users: any[] }) {
             className="w-full rounded-xl border border-border bg-card py-2.5 pl-10 pr-4 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
           />
         </div>
+
         <select value={role} onChange={filterChange(setRole)} className={select}>
           <option value="ALL">All Roles</option>
           <option value="ADMIN">Admin</option>
           <option value="MODERATOR">Moderator</option>
           <option value="MEMBER">Member</option>
         </select>
+
         <select value={status} onChange={filterChange(setStatus)} className={select}>
           <option value="ALL">All Status</option>
           <option value="ACTIVE">Active</option>
           <option value="INACTIVE">Inactive</option>
         </select>
+
         <select value={group} onChange={filterChange(setGroup)} className={select}>
           <option value="ALL">All Groups</option>
           {groups.map((g) => (
@@ -162,13 +219,43 @@ export default function UsersClient({ users }: { users: any[] }) {
             </option>
           ))}
         </select>
-        <button
-          onClick={() => setModal("new")}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition hover:brightness-110 glow-primary"
-        >
-          <Plus className="h-4 w-4" />
-          Add User
-        </button>
+
+        {/* Download buttons */}
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => handleExport("pdf")}
+            disabled={!!downloading}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm font-medium text-rose-700 transition hover:bg-rose-100 disabled:opacity-60 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+          >
+            {downloading === "pdf" ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <FileText className="h-4 w-4" />
+            )}
+            PDF
+          </button>
+
+          <button
+            onClick={() => handleExport("excel")}
+            disabled={!!downloading}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm font-medium text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-60 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
+          >
+            {downloading === "excel" ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <FileSpreadsheet className="h-4 w-4" />
+            )}
+            Excel
+          </button>
+
+          <button
+            onClick={() => setModal("new")}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition hover:brightness-110"
+          >
+            <Plus className="h-4 w-4" />
+            Add User
+          </button>
+        </div>
       </div>
 
       {/* Table */}

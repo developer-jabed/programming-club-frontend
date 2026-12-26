@@ -28,8 +28,13 @@ type State = {
 const SHIFT_OPTIONS = ["MORNING", "DAY"];
 const BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
 
+// text-base on mobile stops iOS from zooming into inputs
 const inputCls =
-  "mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary/30";
+  "mt-1 block w-full min-w-0 rounded-lg border border-border bg-background px-3 py-2.5 text-base outline-none focus:ring-2 focus:ring-primary/30 sm:text-sm";
+
+// Columns follow the space available, not the screen width
+const gridCls =
+  "grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-4";
 
 function Field({
   label,
@@ -43,7 +48,7 @@ function Field({
   children: React.ReactNode;
 }) {
   return (
-    <label htmlFor={name} className="block text-sm">
+    <label htmlFor={name} className="block min-w-0 text-sm">
       <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
         {label}
       </span>
@@ -60,18 +65,25 @@ export default function UpdatePortfolio({ user }: { user: UserData }) {
   const [removePic, setRemovePic] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
 
+  const clearPreview = () =>
+    setPreview((old) => {
+      if (old) URL.revokeObjectURL(old);
+      return null;
+    });
+
+  const close = () => {
+    setOpen(false);
+    setRemovePic(false);
+    clearPreview();
+  };
+
   // Close/reset inside the action itself: no effect, no cascading renders.
   const [state, action, pending] = useActionState<State, FormData>(
     async (prev, formData) => {
       const res = await updateUser(user.id, prev, formData);
-      if (res?.success) {
-        setOpen(false);
-        setRemovePic(false);
-        setPreview((old) => {
-          if (old) URL.revokeObjectURL(old);
-          return null;
-        });
-      }
+      // the form resets the file input, so reset its preview too
+      clearPreview();
+      if (res?.success) close();
       return res as State;
     },
     null
@@ -82,14 +94,14 @@ export default function UpdatePortfolio({ user }: { user: UserData }) {
 
   if (!open) {
     return (
-      <div className="space-y-2">
+      <div className="w-full space-y-2">
         {state?.success && (
           <p className="text-sm text-green-600">{state.message}</p>
         )}
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
+          className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground sm:w-auto"
         >
           <Pencil className="h-4 w-4" />
           Edit profile
@@ -99,41 +111,44 @@ export default function UpdatePortfolio({ user }: { user: UserData }) {
   }
 
   return (
-    <section className="w-full rounded-2xl border border-border bg-card p-5 text-left">
-      <div className="mb-4 flex items-center justify-between">
-        <h2 className="font-semibold">Edit profile</h2>
+    <section className="w-full min-w-0 rounded-2xl border border-border bg-card p-4 text-left sm:p-6">
+      <div className="mb-5 flex items-center justify-between">
+        <h2 className="text-lg font-semibold">Edit profile</h2>
         <button
           type="button"
-          onClick={() => setOpen(false)}
+          onClick={close}
           aria-label="Close"
-          className="rounded-md p-1 text-muted-foreground hover:bg-muted"
+          className="rounded-md p-2 text-muted-foreground hover:bg-muted"
         >
-          <X className="h-4 w-4" />
+          <X className="h-5 w-5" />
         </button>
       </div>
 
       {/* Role, email and status are intentionally NOT included,
           so updateUser never sends them and they stay unchanged. */}
       <form action={action} className="space-y-5">
-        {/* Picture */}
-        <div className="flex items-center gap-4">
+        {/* Picture: stacked on mobile, side by side on larger screens */}
+        <div className="flex flex-col items-center gap-4 sm:flex-row">
           {currentPic ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={currentPic}
               alt={user.name}
-              className="h-20 w-20 rounded-full border border-border object-cover"
+              className="h-24 w-24 shrink-0 rounded-full border border-border object-cover"
             />
           ) : (
-            <div className="flex h-20 w-20 items-center justify-center rounded-full bg-muted text-xs text-muted-foreground">
+            <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-full bg-muted text-xs text-muted-foreground">
               No photo
             </div>
           )}
-          <div className="space-y-2 text-sm">
+
+          <div className="w-full min-w-0 space-y-2 text-sm">
             <input
               type="file"
               name="profilePicture"
               accept="image/*"
+              aria-label="Profile picture"
+              className="block w-full min-w-0 text-sm text-muted-foreground file:mr-3 file:rounded-lg file:border-0 file:bg-muted file:px-3 file:py-2 file:text-sm file:font-medium file:text-foreground"
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 setPreview((old) => {
@@ -154,6 +169,7 @@ export default function UpdatePortfolio({ user }: { user: UserData }) {
                   type="checkbox"
                   checked={removePic}
                   onChange={(e) => setRemovePic(e.target.checked)}
+                  className="h-4 w-4"
                 />
                 Remove current photo
               </label>
@@ -166,11 +182,12 @@ export default function UpdatePortfolio({ user }: { user: UserData }) {
           </div>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className={gridCls}>
           <Field label="Name" name="name" error={err("name")}>
             <input
               id="name"
               name="name"
+              autoComplete="name"
               defaultValue={user.name}
               required
               className={inputCls}
@@ -181,6 +198,8 @@ export default function UpdatePortfolio({ user }: { user: UserData }) {
             <input
               id="phone"
               name="phone"
+              type="tel"
+              autoComplete="tel"
               defaultValue={user.phone ?? ""}
               className={inputCls}
             />
@@ -213,6 +232,7 @@ export default function UpdatePortfolio({ user }: { user: UserData }) {
               id="semester"
               name="semester"
               type="number"
+              inputMode="numeric"
               min={1}
               step={1}
               defaultValue={user.semester ?? ""}
@@ -274,29 +294,29 @@ export default function UpdatePortfolio({ user }: { user: UserData }) {
           <textarea
             id="presentAddress"
             name="presentAddress"
-            rows={2}
+            rows={3}
             defaultValue={user.presentAddress ?? ""}
             className={inputCls}
           />
         </Field>
 
-
         {state && !state.success && state.message && (
           <p className="text-sm text-destructive">{state.message}</p>
         )}
 
-        <div className="flex justify-end gap-2">
+        {/* Full-width buttons on mobile, Save on top */}
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <button
             type="button"
-            onClick={() => setOpen(false)}
-            className="rounded-lg border border-border px-4 py-2 text-sm"
+            onClick={close}
+            className="rounded-lg border border-border px-4 py-2.5 text-sm"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={pending}
-            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60"
           >
             {pending && <Loader2 className="h-4 w-4 animate-spin" />}
             Save changes

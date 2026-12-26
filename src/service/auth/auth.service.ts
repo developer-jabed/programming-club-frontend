@@ -1,13 +1,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use server";
 
+import { verifyAccessToken } from "@/lib/jwtHanlders";
+import { readJson } from "@/lib/read-json";
 import { serverFetch } from "@/lib/server-fetch";
 import { zodValidator } from "@/lib/zodValidator";
-import { revalidateTag } from "next/cache";
-import { parseCookie } from "cookie";
 import { changePasswordSchema } from "@/zod/auth.validation";
+import { parseCookie } from "cookie";
+import { revalidateTag } from "next/cache";
 import { deleteCookie, getCookie, setCookie } from "./tokenHandlers";
-import { verifyAccessToken } from "@/lib/jwtHanlders";
 
 // ─────────────────────────────────────────────────────────────
 // Get current user
@@ -18,13 +19,10 @@ export async function getMe() {
       next: { tags: ["user-info"], revalidate: 1800 },
     });
 
-    const result = await response.json();
+    const result = await readJson(response);
 
     if (result.success) {
-      return {
-        success: true,
-        data: result.data,
-      };
+      return { success: true, data: result.data };
     }
 
     return {
@@ -78,7 +76,7 @@ export async function changePasswordAction(
       headers: { "Content-Type": "application/json" },
     });
 
-    const result = await response.json();
+    const result = await readJson(response);
 
     if (result.success) {
       revalidateTag("user-info", "max");
@@ -113,10 +111,6 @@ export async function getNewAccessToken() {
     const accessToken = await getCookie("accessToken");
     const refreshToken = await getCookie("refreshToken");
 
-    if (!accessToken && !refreshToken) {
-      return { tokenRefreshed: false };
-    }
-
     if (accessToken) {
       const verified = await verifyAccessToken(accessToken);
       if (verified.success) {
@@ -128,52 +122,48 @@ export async function getNewAccessToken() {
       return { tokenRefreshed: false };
     }
 
+    // serverFetch must NOT try to refresh again for this endpoint
     const response = await serverFetch.post("/auth/refresh-token", {
-      headers: {
-        Cookie: `refreshToken=${refreshToken}`,
-      },
+      headers: { Cookie: `refreshToken=${refreshToken}` },
     });
 
-    const result = await response.json();
-    const setCookieHeaders = response.headers.getSetCookie();
+    const result = await readJson(response);
 
-    if (!setCookieHeaders?.length) {
-      throw new Error("No Set-Cookie header found");
+    if (!result.success) {
+      throw new Error(result.message || "Token refresh failed");
     }
 
     let accessTokenObject: any = null;
     let refreshTokenObject: any = null;
 
-    setCookieHeaders.forEach((cookieStr: string) => {
+    response.headers.getSetCookie().forEach((cookieStr: string) => {
       const parsed = parseCookie(cookieStr);
       if (parsed["accessToken"]) accessTokenObject = parsed;
       if (parsed["refreshToken"]) refreshTokenObject = parsed;
     });
 
-    if (!accessTokenObject || !refreshTokenObject) {
-      throw new Error("Tokens not found in cookies");
+    // The backend may return only a new access token
+    if (!accessTokenObject) {
+      throw new Error("Access token not found in cookies");
     }
 
-    await deleteCookie("accessToken");
+    // setCookie overwrites, so no delete is needed first
     await setCookie("accessToken", accessTokenObject.accessToken, {
       secure: true,
       httpOnly: true,
-      maxAge: parseInt(accessTokenObject["Max-Age"]) || 60 * 60 * 24,
+      maxAge: Number(accessTokenObject["Max-Age"]) || 60 * 60 * 24,
       path: accessTokenObject.Path || "/",
       sameSite: (accessTokenObject["SameSite"] as any) || "lax",
     });
 
-    await deleteCookie("refreshToken");
-    await setCookie("refreshToken", refreshTokenObject.refreshToken, {
-      secure: true,
-      httpOnly: true,
-      maxAge: parseInt(refreshTokenObject["Max-Age"]) || 60 * 60 * 24 * 30,
-      path: refreshTokenObject.Path || "/",
-      sameSite: (refreshTokenObject["SameSite"] as any) || "lax",
-    });
-
-    if (!result.success) {
-      throw new Error(result.message || "Token refresh failed");
+    if (refreshTokenObject) {
+      await setCookie("refreshToken", refreshTokenObject.refreshToken, {
+        secure: true,
+        httpOnly: true,
+        maxAge: Number(refreshTokenObject["Max-Age"]) || 60 * 60 * 24 * 30,
+        path: refreshTokenObject.Path || "/",
+        sameSite: (refreshTokenObject["SameSite"] as any) || "lax",
+      });
     }
 
     return {
@@ -182,6 +172,7 @@ export async function getNewAccessToken() {
       message: "Token refreshed successfully",
     };
   } catch (error: any) {
+    console.error("[getNewAccessToken]", error?.message || error);
     return {
       tokenRefreshed: false,
       success: false,

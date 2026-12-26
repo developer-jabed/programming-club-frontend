@@ -6,13 +6,14 @@ import {
   isValidRedirectForRole,
   UserRole,
 } from "@/lib/auth-utils";
+import { readJson } from "@/lib/read-json";
 import { serverFetch } from "@/lib/server-fetch";
 import { zodValidator } from "@/lib/zodValidator";
+import { loginValidationZodSchema } from "@/zod/auth.validation";
 import { parseCookie } from "cookie";
 import jwt, { JwtPayload } from "jsonwebtoken";
 import { redirect } from "next/navigation";
 import { setCookie } from "./tokenHandlers";
-import { loginValidationZodSchema } from "@/zod/auth.validation";
 
 export const loginUser = async (
   _currentState: any,
@@ -37,16 +38,12 @@ export const loginUser = async (
       };
     }
 
-    const validatedPayload = validation.data;
-
     const res = await serverFetch.post("/auth/login", {
-      body: JSON.stringify(validatedPayload),
-      headers: {
-        "Content-Type": "application/json",
-      },
+      body: JSON.stringify(validation.data),
+      headers: { "Content-Type": "application/json" },
     });
 
-    const result = await res.json();
+    const result = await readJson(res);
 
     if (!result.success) {
       return {
@@ -57,7 +54,7 @@ export const loginUser = async (
 
     const setCookieHeaders = res.headers.getSetCookie();
 
-    if (!setCookieHeaders || setCookieHeaders.length === 0) {
+    if (!setCookieHeaders?.length) {
       throw new Error("No Set-Cookie header found");
     }
 
@@ -101,11 +98,15 @@ export const loginUser = async (
 
     const userRole = verifiedToken.role as UserRole;
 
-    if (redirectTo) {
-      const requestedPath = redirectTo.toString();
-      if (isValidRedirectForRole(requestedPath, userRole)) {
-        redirect(`${requestedPath}?loggedIn=true`);
-      }
+    // Only allow paths on your own site
+    if (
+      redirectTo?.startsWith("/") &&
+      !redirectTo.startsWith("//") &&
+      !redirectTo.includes("\\") &&
+      isValidRedirectForRole(redirectTo, userRole)
+    ) {
+      const separator = redirectTo.includes("?") ? "&" : "?";
+      redirect(`${redirectTo}${separator}loggedIn=true`);
     }
 
     redirect(`${getDefaultDashboardRoute(userRole)}?loggedIn=true`);
@@ -121,7 +122,7 @@ export const loginUser = async (
       message:
         process.env.NODE_ENV === "development"
           ? error.message
-          : "Login failed. Please check your email or password.",
+          : "Login failed. Please try again.",
     };
   }
 };

@@ -1,9 +1,9 @@
-import type { Metadata } from "next";
-import { Geist, Geist_Mono, Syne, DM_Sans } from "next/font/google";
+import LoginSuccessToast from "@/components/shared/LoginSuccessToast";
+import LogoutSuccessToast from "@/components/shared/LogoutSuccessToast";
+import type { Metadata, Viewport } from "next";
+import { DM_Sans, Geist, Geist_Mono, Syne } from "next/font/google";
 import { Toaster } from "sonner";
 import "./globals.css";
-import LogoutSuccessToast from "@/components/shared/LogoutSuccessToast";
-import LoginSuccessToast from "@/components/shared/LoginSuccessToast";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -38,10 +38,12 @@ export const metadata: Metadata = {
   },
   description:
     "DPI Programming Club — projects, tasks, tests, sectors, and community for builders.",
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f5f5f7" },
-    { media: "(prefers-color-scheme: dark)", color: "#0f1117" },
-  ],
+};
+
+// The app is always dark, so use the login page background color
+export const viewport: Viewport = {
+  themeColor: "#060d0c",
+  colorScheme: "dark",
 };
 
 export default function RootLayout({
@@ -50,19 +52,7 @@ export default function RootLayout({
   return (
     <html lang="en" className="dark" suppressHydrationWarning>
       <body
-        className={`
-          ${geistSans.variable}
-          ${geistMono.variable}
-          ${syne.variable}
-          ${dmSans.variable}
-          min-h-screen
-          bg-background
-          text-foreground
-          font-sans
-          antialiased
-          selection:bg-primary/30
-          selection:text-foreground
-        `}
+        className={`${geistSans.variable} ${geistMono.variable} ${syne.variable} ${dmSans.variable} min-h-screen bg-background font-sans text-foreground antialiased selection:bg-emerald-400/30 selection:text-white`}
       >
         {children}
 
@@ -73,11 +63,11 @@ export default function RootLayout({
           toastOptions={{
             classNames: {
               toast:
-                "border border-border bg-card text-foreground shadow-lg",
-              title: "text-foreground font-medium",
-              description: "text-muted-foreground",
-              success: "border-primary/30",
-              error: "border-destructive/40",
+                "rounded-xl border border-white/10 bg-[#0b1714] text-white shadow-lg shadow-black/60",
+              title: "font-medium",
+              description: "text-slate-400",
+              success: "border-emerald-400/30",
+              error: "border-red-400/40",
             },
           }}
         />

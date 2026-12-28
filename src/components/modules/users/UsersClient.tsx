@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import {
   ChevronLeft,
   ChevronRight,
-  Download,
   FileSpreadsheet,
   FileText,
   Loader2,
@@ -44,30 +43,33 @@ export default function UsersClient({ users }: { users: any[] }) {
   const [role, setRole] = useState("ALL");
   const [status, setStatus] = useState("ALL");
   const [group, setGroup] = useState("ALL");
+  const [semester, setSemester] = useState("ALL");
+  const [shift, setShift] = useState("ALL");
   const [page, setPage] = useState(1);
 
   const [modal, setModal] = useState<null | "new" | any>(null);
   const [deleting, setDeleting] = useState<any | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
-  const [downloading, setDownloading] = useState<"pdf" | "excel" | "inactive" | null>(
-    null
-  );
+  const [downloading, setDownloading] = useState<
+    "pdf" | "excel" | "inactive" | null
+  >(null);
 
   const groups = useMemo(
     () =>
-      Array.from(new Set(users.map((u) => u.group).filter(Boolean))).sort() as string[],
+      Array.from(
+        new Set(users.map((u) => u.group).filter(Boolean))
+      ).sort() as string[],
     [users]
   );
 
-  const stats = useMemo(
-    () => ({
-      total: users.length,
-      active: users.filter((u) => u.status === "ACTIVE").length,
-      admins: users.filter((u) => u.role === "ADMIN").length,
-      moderators: users.filter((u) => u.role === "MODERATOR").length,
-      members: users.filter((u) => u.role === "MEMBER").length,
-    }),
+  const semesters = useMemo(
+    () =>
+      (
+        Array.from(
+          new Set(users.map((u) => u.semester).filter((s) => s != null))
+        ) as number[]
+      ).sort((a, b) => a - b),
     [users]
   );
 
@@ -83,10 +85,24 @@ export default function UsersClient({ users }: { users: any[] }) {
         matchSearch &&
         (role === "ALL" || u.role === role) &&
         (status === "ALL" || u.status === status) &&
-        (group === "ALL" || u.group === group)
+        (group === "ALL" || u.group === group) &&
+        (semester === "ALL" || String(u.semester) === semester) &&
+        (shift === "ALL" || u.shift === shift)
       );
     });
-  }, [users, search, role, status, group]);
+  }, [users, search, role, status, group, semester, shift]);
+
+  // Totals follow the selected filters
+  const stats = useMemo(
+    () => ({
+      total: filtered.length,
+      active: filtered.filter((u) => u.status === "ACTIVE").length,
+      admins: filtered.filter((u) => u.role === "ADMIN").length,
+      moderators: filtered.filter((u) => u.role === "MODERATOR").length,
+      members: filtered.filter((u) => u.role === "MEMBER").length,
+    }),
+    [filtered]
+  );
 
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const current = Math.min(page, pages);
@@ -99,9 +115,8 @@ export default function UsersClient({ users }: { users: any[] }) {
     if (role !== "ALL") params.set("role", role);
     if (status !== "ALL") params.set("status", status);
     if (group !== "ALL") params.set("group", group);
-    // Always export members by default for "Learners" feel, 
-    // or remove this line if you want all roles
-    // params.set("role", role === "ALL" ? "MEMBER" : role);
+    if (semester !== "ALL") params.set("semester", semester);
+    if (shift !== "ALL") params.set("shift", shift);
     return params.toString();
   };
 
@@ -177,10 +192,14 @@ export default function UsersClient({ users }: { users: any[] }) {
     });
   };
 
-  const toggleStatus = (u: any) =>
-    run(u.id, () =>
-      setUserStatus(u.id, u.status === "ACTIVE" ? "INACTIVE" : "ACTIVE")
-    );
+  // Deactivated users disappear from this list, so ask first
+  const toggleStatus = (u: any) => {
+    if (u.status === "ACTIVE") {
+      setDeleting(u);
+      return;
+    }
+    run(u.id, () => setUserStatus(u.id, "ACTIVE"));
+  };
 
   const confirmDelete = () => {
     if (!deleting) return;
@@ -209,8 +228,8 @@ export default function UsersClient({ users }: { users: any[] }) {
       </div>
 
       {/* Toolbar */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-        <div className="relative flex-1">
+      <div className="space-y-3">
+        <div className="relative">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <input
             value={search}
@@ -223,30 +242,49 @@ export default function UsersClient({ users }: { users: any[] }) {
           />
         </div>
 
-        <select value={role} onChange={filterChange(setRole)} className={select}>
-          <option value="ALL">All Roles</option>
-          <option value="ADMIN">Admin</option>
-          <option value="MODERATOR">Moderator</option>
-          <option value="MEMBER">Member</option>
-        </select>
-
-        <select value={status} onChange={filterChange(setStatus)} className={select}>
-          <option value="ALL">All Status</option>
-          <option value="ACTIVE">Active</option>
-          <option value="INACTIVE">Inactive</option>
-        </select>
-
-        <select value={group} onChange={filterChange(setGroup)} className={select}>
-          <option value="ALL">All Groups</option>
-          {groups.map((g) => (
-            <option key={g} value={g}>
-              {g}
-            </option>
-          ))}
-        </select>
-
-        {/* Download buttons */}
         <div className="flex flex-wrap items-center gap-2">
+          <select value={role} onChange={filterChange(setRole)} className={select}>
+            <option value="ALL">All Roles</option>
+            <option value="ADMIN">Admin</option>
+            <option value="MODERATOR">Moderator</option>
+            <option value="MEMBER">Member</option>
+          </select>
+
+          <select value={status} onChange={filterChange(setStatus)} className={select}>
+            <option value="ALL">All Status</option>
+            <option value="ACTIVE">Active</option>
+            <option value="PENDING">Pending</option>
+          </select>
+
+          <select value={group} onChange={filterChange(setGroup)} className={select}>
+            <option value="ALL">All Groups</option>
+            {groups.map((g) => (
+              <option key={g} value={g}>
+                Group {g}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={semester}
+            onChange={filterChange(setSemester)}
+            className={select}
+          >
+            <option value="ALL">All Semesters</option>
+            {semesters.map((s) => (
+              <option key={s} value={String(s)}>
+                Semester {s}
+              </option>
+            ))}
+          </select>
+
+          <select value={shift} onChange={filterChange(setShift)} className={select}>
+            <option value="ALL">All Shifts</option>
+            <option value="MORNING">Morning</option>
+            <option value="DAY">Day</option>
+          </select>
+
+          {/* Download buttons */}
           <button
             onClick={() => handleExport("pdf")}
             disabled={!!downloading}
@@ -257,7 +295,7 @@ export default function UsersClient({ users }: { users: any[] }) {
             ) : (
               <FileText className="h-4 w-4" />
             )}
-            PDF
+            PDF ({stats.members})
           </button>
 
           <button
@@ -270,7 +308,7 @@ export default function UsersClient({ users }: { users: any[] }) {
             ) : (
               <FileSpreadsheet className="h-4 w-4" />
             )}
-            Excel
+            Excel ({stats.members})
           </button>
 
           <button
@@ -350,6 +388,7 @@ export default function UsersClient({ users }: { users: any[] }) {
                       {[
                         u.group && `Group ${u.group}`,
                         u.semester != null && `Sem ${u.semester}`,
+                        u.shift && (u.shift === "DAY" ? "Day" : "Morning"),
                         u.roll && `Roll ${u.roll}`,
                       ]
                         .filter(Boolean)
@@ -465,8 +504,8 @@ export default function UsersClient({ users }: { users: any[] }) {
           <div className="relative w-full max-w-sm space-y-4 rounded-2xl border border-border bg-card p-5 shadow-2xl">
             <h2 className="text-lg font-semibold">Deactivate user?</h2>
             <p className="text-sm text-muted-foreground">
-              &quot;{deleting.name}&quot; will be set to inactive and lose access.
-              You can reactivate them later with the power button.
+              &quot;{deleting.name}&quot; will be set to inactive and hidden from
+              this list. You can&apos;t reactivate them from this page.
             </p>
             <div className="flex justify-end gap-2">
               <button
